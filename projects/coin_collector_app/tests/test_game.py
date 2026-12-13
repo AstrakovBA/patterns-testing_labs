@@ -6,10 +6,24 @@ import pygame
 
 from coin_collector.app import CoinCollectorApp
 from coin_collector.audio import SoundEffectsProxy
-from coin_collector.entities import BonusCoin, Coin, Hazard, Player
+from coin_collector.entities import (
+    BonusCoin,
+    Coin,
+    Hazard,
+    HorizontalPatrolStrategy,
+    InvulnerableState,
+    Player,
+    ReadyState,
+)
+from coin_collector.events import GameEvent, GameEventBus, GameEventType
 from coin_collector.factory import ArcadeObjectFactory, CoinStyleFactory, ObjectKind
 from coin_collector.input_adapter import InputFrame, PygameInputAdapter
-from coin_collector.level import GameLevel, GameLevelBuilder, build_two_player_level
+from coin_collector.level import (
+    GameLevel,
+    GameLevelBuilder,
+    build_default_level,
+    build_two_player_level,
+)
 from coin_collector.level_selection import (
     LevelSelectionMediator,
     StartLevelCommand,
@@ -57,6 +71,73 @@ class EntityTests(unittest.TestCase):
         self.assertTrue(player.take_damage(1.0))
         self.assertFalse(player.take_damage(1.0))
         self.assertEqual(player.health, 2)
+
+    def test_player_state_returns_to_ready_after_invulnerability(self):
+        player = Player((50, 50))
+
+        self.assertTrue(player.take_damage(0.5))
+        self.assertIsInstance(player.state, InvulnerableState)
+        player.update(InputFrame(), 0.5, pygame.Rect(0, 0, 100, 100))
+
+        self.assertIsInstance(player.state, ReadyState)
+        self.assertTrue(player.take_damage(0.5))
+
+    def test_patrol_strategy_reverses_at_arena_boundary(self):
+        hazard = Hazard((150, 100))
+        hazard.movement_strategy = HorizontalPatrolStrategy(speed=100)
+        bounds = pygame.Rect(0, 0, 200, 200)
+
+        hazard.update(Player((50, 50)), bounds, 1.0)
+        self.assertEqual(hazard.rect.right, bounds.right)
+        hazard.update(Player((50, 50)), bounds, 0.1)
+
+        self.assertLess(hazard.rect.centerx, 176)
+        self.assertTrue(bounds.contains(hazard.rect))
+
+    def test_game_event_bus_notifies_and_unsubscribes_observers(self):
+        bus = GameEventBus()
+        received = []
+        observer = received.append
+        event = GameEvent(GameEventType.COIN_COLLECTED, value=20)
+        bus.subscribe(observer)
+        bus.publish(event)
+
+        self.assertEqual(received, [event])
+        bus.unsubscribe(observer)
+        bus.publish(event)
+        self.assertEqual(received, [event])
+
+    def test_coin_collection_notifies_score_and_audio_observers(self):
+        app = CoinCollectorApp.__new__(CoinCollectorApp)
+        app.score = 0
+        app.message = ""
+        app.screen_name = "playing"
+        app.audio = Mock()
+        app.events = GameEventBus()
+        app.events.subscribe(app._on_game_event)
+        app.level = GameLevel(
+            pygame.Rect(0, 0, 500, 500),
+            [Player((200, 200))],
+            [Coin((200, 200))],
+            [],
+        )
+        app.match = None
+        app.settings = SimpleNamespace(
+            settings=SimpleNamespace(damage_cooldown=1.0)
+        )
+
+        app._update_game(InputFrame(), 0.016)
+
+        self.assertEqual(app.score, 10)
+        self.assertEqual(app.screen_name, "result")
+        self.assertEqual(app.message, "Все монеты собраны!")
+        app.audio.play.assert_called_once_with("coin")
+
+    def test_classic_level_uses_patrolling_hazard_strategy(self):
+        level = build_default_level(ArcadeObjectFactory(), (960, 640))
+
+        self.assertEqual(len(level.coins), 8)
+        self.assertIsInstance(level.hazards[0].movement_strategy, HorizontalPatrolStrategy)
 
     def test_coin_styles_are_shared_flyweights(self):
         factory = ArcadeObjectFactory()

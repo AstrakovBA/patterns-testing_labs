@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 import pygame
 
-from coin_collector.entities import BonusCoin, Collectible, Coin, Hazard, Player
+from coin_collector.entities import (
+    BonusCoin,
+    Collectible,
+    Coin,
+    Hazard,
+    HorizontalPatrolStrategy,
+    Player,
+)
 from coin_collector.factory import GameObjectFactory, ObjectKind
 
 
@@ -79,62 +87,87 @@ class GameLevelBuilder:
         return GameLevel(self.bounds.copy(), players, coins, hazards)
 
 
+class LevelTemplate(ABC):
+    """Template method for creating validated, configured level scenarios."""
+
+    def build(self, factory: GameObjectFactory, size: tuple[int, int]) -> GameLevel:
+        bounds = pygame.Rect(32, 82, size[0] - 64, size[1] - 114)
+        builder = GameLevelBuilder(factory, size).set_player_start(bounds.center)
+        self.populate(builder, bounds)
+        level = builder.build()
+        self.configure(level)
+        return level
+
+    @abstractmethod
+    def populate(self, builder: GameLevelBuilder, bounds: pygame.Rect) -> None:
+        raise NotImplementedError
+
+    def configure(self, level: GameLevel) -> None:
+        return
+
+
+class ClassicLevelTemplate(LevelTemplate):
+    def populate(self, builder: GameLevelBuilder, bounds: pygame.Rect) -> None:
+        for position in (
+            (bounds.left + 80, bounds.top + 74),
+            (bounds.centerx, bounds.top + 56),
+            (bounds.right - 80, bounds.top + 74),
+            (bounds.left + 100, bounds.centery),
+            (bounds.right - 100, bounds.centery),
+            (bounds.left + 80, bounds.bottom - 70),
+            (bounds.centerx, bounds.bottom - 55),
+            (bounds.right - 80, bounds.bottom - 70),
+        ):
+            builder.add_coin(position)
+        for position in (
+            (bounds.centerx - 90, bounds.centery),
+            (bounds.centerx + 90, bounds.centery),
+            (bounds.centerx, bounds.top + 160),
+            (bounds.centerx, bounds.bottom - 160),
+        ):
+            builder.add_hazard(position)
+
+    def configure(self, level: GameLevel) -> None:
+        level.hazards[0].movement_strategy = HorizontalPatrolStrategy()
+
+
+class CornerLevelTemplate(LevelTemplate):
+    def populate(self, builder: GameLevelBuilder, bounds: pygame.Rect) -> None:
+        for position in (
+            (bounds.left + 80, bounds.top + 70),
+            (bounds.right - 80, bounds.top + 70),
+            (bounds.left + 80, bounds.bottom - 70),
+            (bounds.right - 80, bounds.bottom - 70),
+        ):
+            builder.add_coin(position)
+        builder.add_hazard((bounds.centerx - 120, bounds.centery))
+        builder.add_hazard((bounds.centerx + 120, bounds.centery))
+
+
+class BonusLevelTemplate(LevelTemplate):
+    def populate(self, builder: GameLevelBuilder, bounds: pygame.Rect) -> None:
+        builder.set_player_start((bounds.left + 90, bounds.centery))
+        for position in (
+            (bounds.centerx, bounds.top + 75),
+            (bounds.right - 90, bounds.centery),
+            (bounds.centerx, bounds.bottom - 75),
+        ):
+            builder.add_coin(position)
+        builder.add_bonus_coin((bounds.centerx, bounds.centery))
+        builder.add_hazard((bounds.centerx + 125, bounds.top + 130))
+        builder.add_hazard((bounds.centerx + 125, bounds.bottom - 130))
+
+
 def build_default_level(factory: GameObjectFactory, size: tuple[int, int]) -> GameLevel:
-    bounds = pygame.Rect(32, 82, size[0] - 64, size[1] - 114)
-    builder = GameLevelBuilder(factory, size).set_player_start(bounds.center)
-    coin_positions = [
-        (bounds.left + 80, bounds.top + 74),
-        (bounds.centerx, bounds.top + 56),
-        (bounds.right - 80, bounds.top + 74),
-        (bounds.left + 100, bounds.centery),
-        (bounds.right - 100, bounds.centery),
-        (bounds.left + 80, bounds.bottom - 70),
-        (bounds.centerx, bounds.bottom - 55),
-        (bounds.right - 80, bounds.bottom - 70),
-    ]
-    hazard_positions = [
-        (bounds.centerx - 90, bounds.centery),
-        (bounds.centerx + 90, bounds.centery),
-        (bounds.centerx, bounds.top + 160),
-        (bounds.centerx, bounds.bottom - 160),
-    ]
-    for position in coin_positions:
-        builder.add_coin(position)
-    for position in hazard_positions:
-        builder.add_hazard(position)
-    return builder.build()
+    return ClassicLevelTemplate().build(factory, size)
 
 
 def build_corner_level(factory: GameObjectFactory, size: tuple[int, int]) -> GameLevel:
-    bounds = pygame.Rect(32, 82, size[0] - 64, size[1] - 114)
-    builder = GameLevelBuilder(factory, size).set_player_start(bounds.center)
-    for position in (
-        (bounds.left + 80, bounds.top + 70),
-        (bounds.right - 80, bounds.top + 70),
-        (bounds.left + 80, bounds.bottom - 70),
-        (bounds.right - 80, bounds.bottom - 70),
-    ):
-        builder.add_coin(position)
-    builder.add_hazard((bounds.centerx - 120, bounds.centery))
-    builder.add_hazard((bounds.centerx + 120, bounds.centery))
-    return builder.build()
+    return CornerLevelTemplate().build(factory, size)
 
 
 def build_bonus_level(factory: GameObjectFactory, size: tuple[int, int]) -> GameLevel:
-    bounds = pygame.Rect(32, 82, size[0] - 64, size[1] - 114)
-    builder = GameLevelBuilder(factory, size).set_player_start(
-        (bounds.left + 90, bounds.centery)
-    )
-    for position in (
-        (bounds.centerx, bounds.top + 75),
-        (bounds.right - 90, bounds.centery),
-        (bounds.centerx, bounds.bottom - 75),
-    ):
-        builder.add_coin(position)
-    builder.add_bonus_coin((bounds.centerx, bounds.centery))
-    builder.add_hazard((bounds.centerx + 125, bounds.top + 130))
-    builder.add_hazard((bounds.centerx + 125, bounds.bottom - 130))
-    return builder.build()
+    return BonusLevelTemplate().build(factory, size)
 
 
 def build_two_player_level(factory: GameObjectFactory, size: tuple[int, int]) -> GameLevel:

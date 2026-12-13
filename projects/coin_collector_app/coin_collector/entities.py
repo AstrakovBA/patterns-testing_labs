@@ -40,6 +40,49 @@ class GameObject(ABC):
         raise NotImplementedError
 
 
+class PlayerState(ABC):
+    @abstractmethod
+    def update(self, player: Player, delta_time: float) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def take_damage(self, player: Player, cooldown: float) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def is_visible(self) -> bool:
+        raise NotImplementedError
+
+
+class ReadyState(PlayerState):
+    def update(self, player: Player, delta_time: float) -> None:
+        return
+
+    def take_damage(self, player: Player, cooldown: float) -> bool:
+        player.health -= 1
+        player.state = InvulnerableState(cooldown)
+        return True
+
+    def is_visible(self) -> bool:
+        return True
+
+
+class InvulnerableState(PlayerState):
+    def __init__(self, duration: float) -> None:
+        self.remaining = duration
+
+    def update(self, player: Player, delta_time: float) -> None:
+        self.remaining = max(0.0, self.remaining - delta_time)
+        if self.remaining == 0.0:
+            player.state = ReadyState()
+
+    def take_damage(self, player: Player, cooldown: float) -> bool:
+        return False
+
+    def is_visible(self) -> bool:
+        return int(self.remaining * 14) % 2 != 0
+
+
 class Player(GameObject):
     SIZE = (38, 46)
     COLOR = (79, 190, 255)
@@ -56,7 +99,7 @@ class Player(GameObject):
         self.animation_time = 0.0
         self.facing = 1
         self.health = 3
-        self.damage_timer = 0.0
+        self.state: PlayerState = ReadyState()
 
     def update(self, frame: InputFrame, delta_time: float, bounds: pygame.Rect) -> None:
         horizontal, vertical = frame.movement
@@ -67,21 +110,17 @@ class Player(GameObject):
         self.rect.x += round(horizontal * self.speed * delta_time)
         self.rect.y += round(vertical * self.speed * delta_time)
         self.rect.clamp_ip(bounds)
-        self.damage_timer = max(0.0, self.damage_timer - delta_time)
+        self.state.update(self, delta_time)
         if horizontal:
             self.facing = 1 if horizontal > 0 else -1
         if horizontal or vertical:
             self.animation_time += delta_time * 12
 
     def take_damage(self, cooldown: float) -> bool:
-        if self.damage_timer > 0:
-            return False
-        self.health -= 1
-        self.damage_timer = cooldown
-        return True
+        return self.state.take_damage(self, cooldown)
 
     def draw(self, drawing: DrawingAPI) -> None:
-        if self.damage_timer > 0 and int(self.damage_timer * 14) % 2 == 0:
+        if not self.state.is_visible():
             return
         bounce = round(math.sin(self.animation_time) * 3) if self.animation_time else 0
         body = self.rect.move(0, bounce)
@@ -165,11 +204,57 @@ class BonusCoin:
         self._coin.draw(drawing)
 
 
+class HazardMovementStrategy(Protocol):
+    def update(
+        self,
+        hazard: Hazard,
+        target: Player,
+        bounds: pygame.Rect,
+        delta_time: float,
+    ) -> None: ...
+
+
+class StationaryStrategy:
+    def update(
+        self,
+        hazard: Hazard,
+        target: Player,
+        bounds: pygame.Rect,
+        delta_time: float,
+    ) -> None:
+        return
+
+
+class HorizontalPatrolStrategy:
+    def __init__(self, speed: float = 90.0) -> None:
+        self.speed = speed
+        self.direction = 1
+
+    def update(
+        self,
+        hazard: Hazard,
+        target: Player,
+        bounds: pygame.Rect,
+        delta_time: float,
+    ) -> None:
+        hazard.rect.x += round(self.direction * self.speed * delta_time)
+        if hazard.rect.left < bounds.left:
+            hazard.rect.left = bounds.left
+            self.direction = 1
+        elif hazard.rect.right > bounds.right:
+            hazard.rect.right = bounds.right
+            self.direction = -1
+
+
 class Hazard(GameObject):
     SIZE = (48, 42)
 
     def __init__(self, position: tuple[int, int], size: tuple[int, int] = SIZE) -> None:
         super().__init__(position, size)
+        self.movement_strategy: HazardMovementStrategy = StationaryStrategy()
+
+    def update(self, target: Player, bounds: pygame.Rect, delta_time: float) -> None:
+        self.movement_strategy.update(self, target, bounds, delta_time)
 
     def clone_at(self, position: tuple[int, int]) -> Hazard:
         clone = copy.copy(self)
