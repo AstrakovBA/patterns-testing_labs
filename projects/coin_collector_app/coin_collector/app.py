@@ -7,6 +7,7 @@ import pygame
 
 from coin_collector.audio import PygameSoundAdapter, SoundEffectsProxy
 from coin_collector.entities import Coin, Hazard
+from coin_collector.events import GameEvent, GameEventBus, GameEventType
 from coin_collector.factory import ArcadeObjectFactory
 from coin_collector.input_adapter import InputFrame, PygameInputAdapter
 from coin_collector.level import GameLevel, build_default_level, build_two_player_level
@@ -39,6 +40,8 @@ class CoinCollectorApp:
             PygameSoundAdapter(),
             lambda: self.settings.settings.sound_effects,
         )
+        self.events = GameEventBus()
+        self.events.subscribe(self._on_game_event)
         self.factory = ArcadeObjectFactory()
         self.level_selection = LevelSelectionMediator(
             create_level_catalog(),
@@ -156,23 +159,26 @@ class CoinCollectorApp:
         player.update(frame, delta_time, self.level.bounds)
         for coin in self.level.coins:
             coin.update(delta_time)
+        for hazard in self.level.hazards:
+            hazard.update(player, self.level.bounds, delta_time)
         for coin in self.level.coins[:]:
             if player.rect.colliderect(coin.rect):
-                self.score += coin.value
                 self.level.coins.remove(coin)
-                self.audio.play("coin")
+                self.events.publish(GameEvent(GameEventType.COIN_COLLECTED, value=coin.value))
         for hazard in self.level.hazards:
             if player.rect.colliderect(hazard.rect) and player.take_damage(
                 self.settings.settings.damage_cooldown
             ):
                 logger.info("Player took damage; %s health remaining", player.health)
-                self.audio.play("hit")
+                self.events.publish(GameEvent(GameEventType.PLAYER_DAMAGED))
         if player.health <= 0:
-            self.message = "Здоровье закончилось"
-            self.screen_name = "result"
+            self.events.publish(
+                GameEvent(GameEventType.GAME_FINISHED, message="Здоровье закончилось")
+            )
         elif not self.level.coins:
-            self.message = "Все монеты собраны!"
-            self.screen_name = "result"
+            self.events.publish(
+                GameEvent(GameEventType.GAME_FINISHED, message="Все монеты собраны!")
+            )
 
     def _update_two_player_game(self, frame: InputFrame, delta_time: float) -> None:
         if self.match is None:
@@ -186,9 +192,20 @@ class CoinCollectorApp:
             delta_time,
         )
         for _ in range(collected):
-            self.audio.play("coin")
+            self.events.publish(GameEvent(GameEventType.COIN_COLLECTED))
         if self.match.finished:
-            self.message = self.match.result_message
+            self.events.publish(
+                GameEvent(GameEventType.GAME_FINISHED, message=self.match.result_message)
+            )
+
+    def _on_game_event(self, event: GameEvent) -> None:
+        if event.type is GameEventType.COIN_COLLECTED:
+            self.score += event.value
+            self.audio.play("coin")
+        elif event.type is GameEventType.PLAYER_DAMAGED:
+            self.audio.play("hit")
+        elif event.type is GameEventType.GAME_FINISHED:
+            self.message = event.message
             self.screen_name = "result"
 
     def _draw_menu(self) -> None:
