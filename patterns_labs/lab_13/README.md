@@ -1,1 +1,2 @@
-# Lab_Empty
+# Лабораторная работа 13. Паттерны микросервисов и распределённых систем
+Код приложения представлен в репозитории hospital_ai_service [по этой ссылке](https://github.com/AstrakovBA/hospital_ai_service).
