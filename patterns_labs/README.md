@@ -17,4 +17,4 @@
 | [ЛР 12](lab_12/) | Архитектурные паттерны | [hospital_ai_service](https://github.com/AstrakovBA/hospital_ai_service) |
 | [ЛР 13](lab_13/) | Паттерны микросервисов и распределённых систем | [hospital_ai_service](https://github.com/AstrakovBA/hospital_ai_service) |
 | [ЛР 14](lab_14/) | Системные паттерны и работа с данными | [myShelf](https://github.com/AstrakovBA/myShelf) |
-| [ЛР 15](lab_15/) | Тема не указана | [coin_collector_app](../projects/coin_collector_app/) |
+| [ЛР 15](lab_15/) | Идиоматические паттерны | [coin_collector_app](../projects/coin_collector_app/) |
