@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import Future
+
 import pygame
 
 from coin_collector.audio import PygameSoundAdapter, SoundEffectsProxy
 from coin_collector.entities import Coin, Hazard
 from coin_collector.events import GameEvent, GameEventBus, GameEventType
 from coin_collector.factory import ArcadeObjectFactory
+from coin_collector.high_score import HighScoreStore
 from coin_collector.input_adapter import InputFrame, PygameInputAdapter
 from coin_collector.level import GameLevel, build_default_level, build_two_player_level
 from coin_collector.level_selection import LevelSelectionMediator, create_level_catalog
@@ -36,6 +39,7 @@ class CoinCollectorApp:
         self.clock = pygame.time.Clock()
         self.input_adapter = PygameInputAdapter()
         self.settings = SettingsManager()
+        self.high_scores = HighScoreStore()
         self.audio = SoundEffectsProxy(
             PygameSoundAdapter(),
             lambda: self.settings.settings.sound_effects,
@@ -56,6 +60,8 @@ class CoinCollectorApp:
         self.match: TwoPlayerMatch | None = None
         self.score = 0
         self.message = ""
+        self.high_score_future: Future[int] | None = None
+        self.high_score_status = ""
 
     def run(self) -> None:
         try:
@@ -81,6 +87,7 @@ class CoinCollectorApp:
                     self._draw_result()
                 pygame.display.flip()
         finally:
+            self.high_scores.close()
             pygame.quit()
 
     def _handle_menu(self, frame: InputFrame) -> None:
@@ -207,6 +214,9 @@ class CoinCollectorApp:
         elif event.type is GameEventType.GAME_FINISHED:
             self.message = event.message
             self.screen_name = "result"
+            if self.match is None:
+                self.high_score_status = "Сохраняем лучший результат..."
+                self.high_score_future = self.high_scores.save_score(self.score)
 
     def _draw_menu(self) -> None:
         self._background()
@@ -310,7 +320,23 @@ class CoinCollectorApp:
             )
         else:
             self.drawing.text(f"Ваш счёт: {self.score}", (WIDTH // 2, 315), 38, TEXT, centered=True)
+            self._update_high_score_status()
+            self.drawing.text(self.high_score_status, (WIDTH // 2, 365), 24, TEXT, centered=True)
         self.drawing.text("Enter или Esc — вернуться в меню", (WIDTH // 2, 410), 28, TEXT, centered=True)
+
+    def _update_high_score_status(self) -> None:
+        future = self.high_score_future
+        if future is None or not future.done():
+            return
+
+        self.high_score_future = None
+        try:
+            best_score = future.result()
+        except (OSError, ValueError) as error:
+            logger.warning("Could not save high score: %s", error)
+            self.high_score_status = "Не удалось сохранить рекорд"
+        else:
+            self.high_score_status = f"Лучший результат: {best_score}"
 
     def _background(self) -> None:
         self.screen.fill(BACKGROUND)

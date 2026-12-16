@@ -113,6 +113,9 @@ class EntityTests(unittest.TestCase):
         app.message = ""
         app.screen_name = "playing"
         app.audio = Mock()
+        app.high_scores = Mock()
+        app.high_score_future = None
+        app.high_score_status = ""
         app.events = GameEventBus()
         app.events.subscribe(app._on_game_event)
         app.level = GameLevel(
@@ -132,6 +135,7 @@ class EntityTests(unittest.TestCase):
         self.assertEqual(app.screen_name, "result")
         self.assertEqual(app.message, "Все монеты собраны!")
         app.audio.play.assert_called_once_with("coin")
+        app.high_scores.save_score.assert_called_once_with(10)
 
     def test_classic_level_uses_patrolling_hazard_strategy(self):
         level = build_default_level(ArcadeObjectFactory(), (960, 640))
